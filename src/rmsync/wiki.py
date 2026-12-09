@@ -635,8 +635,10 @@ def build_indexes(con) -> None:
 
 
 def render(con, slug: str, style: str = "tui") -> str | None:
-    """Wiki page → Markdown. style 'tui': links as [Title](wiki:slug) / [n](note:id);
-    style 'obsidian': [[slug|Title]] links, citations as footnotes-like list."""
+    """Wiki page → Markdown with a list of the cited sources.
+    style 'tui':      links as [Title](wiki:slug), citations as [n](note:<page id>)
+    style 'obsidian': [[slug|Title]] links, citations as footnotes [^n]
+    style 'plain':    links as **Title**, citations stay [n] (terminal output)"""
     row = con.execute("SELECT w.*, e.title FROM wiki_pages w JOIN wiki_entities e ON e.slug = w.slug "
                       "WHERE w.slug = ?", (slug,)).fetchone()
     if not row:
@@ -649,7 +651,7 @@ def render(con, slug: str, style: str = "tui") -> str | None:
         t = titles.get(s)
         if not t:
             return m.group(1)
-        return f"[{t}](wiki:{s})" if style == "tui" else f"[[{s}|{t}]]"
+        return {"tui": f"[{t}](wiki:{s})", "obsidian": f"[[{s}|{t}]]"}.get(style, f"**{t}**")
 
     md = re.sub(r"\[\[([^\]]+)\]\]", link, row["markdown"])
 
@@ -657,16 +659,17 @@ def render(con, slug: str, style: str = "tui") -> str | None:
         n = int(m.group(1))
         if not 1 <= n <= len(sources):
             return m.group(0)
-        return f"[\\[{n}\\]](note:{sources[n - 1]})" if style == "tui" else f"[^{n}]"
+        return {"tui": f"[\\[{n}\\]](note:{sources[n - 1]})", "obsidian": f"[^{n}]"}.get(style, f"[{n}]")
 
+    cited = sorted({int(n) for n in re.findall(r"\[(\d+)\](?!\()", md) if 1 <= int(n) <= len(sources)})
     md = re.sub(r"\[(\d+)\](?!\()", cite, md)
-    if sources:
+    if cited:
         info = {r["id"]: r for r in con.execute(
             f"SELECT p.id, p.idx, p.title, d.path FROM pages p JOIN documents d ON d.uuid = p.doc_uuid "
             f"WHERE p.id IN ({','.join('?' * len(sources))})", sources)}
         md += f"\n\n## {L['sources']}\n"
-        for n, pid in enumerate(sources, 1):
-            r = info.get(pid)
-            label = f"{r['path']} {L['page']} {r['idx'] + 1} — {r['title']}" if r else pid
-            md += f"\n{n}. {label}" if style == "tui" else f"\n[^{n}]: {label}"
+        for n in cited:  # only sources the page actually cites; numbers stay those of the text
+            r = info.get(sources[n - 1])
+            label = f"{r['path']} {L['page']} {r['idx'] + 1} — {r['title']}" if r else sources[n - 1]
+            md += f"\n[^{n}]: {label}\n" if style == "obsidian" else f"\n- **[{n}]** {label}"
     return md

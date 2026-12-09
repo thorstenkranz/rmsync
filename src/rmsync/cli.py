@@ -454,7 +454,7 @@ def wiki_save(slug: str, file: str = typer.Argument(..., help="Markdown file wit
 @wiki_app.command("show")
 def wiki_show(slug: str):
     """Show a wiki page."""
-    md = wiki_mod.render(db.connect(), slug, style="obsidian")
+    md = wiki_mod.render(db.connect(), slug, style="plain")
     if md is None:
         con_out.print("No such wiki page (built yet?).")
         raise typer.Exit(1)
