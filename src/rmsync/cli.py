@@ -15,6 +15,7 @@ from . import batch, config, db, render, sync, transcribe
 from . import ask as ask_mod
 from . import search as search_mod
 from . import wiki as wiki_mod
+from . import wikifiles
 
 app = typer.Typer(help="Sync reMarkable notes and make them searchable.", no_args_is_help=True)
 con_out = Console()
@@ -462,14 +463,101 @@ def wiki_show(slug: str):
 
 
 @wiki_app.command("export")
-def wiki_export(target: str = typer.Option(None, help="Folder (default: data/wiki).")):
-    """Export the wiki as Markdown files with Obsidian-style wiki links."""
+def wiki_export(force: bool = typer.Option(False, help="Overwrite pages that already exist as files.")):
+    """Write the pages built in the database as Markdown files into the wiki folder (one-time migration
+    to the file-based wiki; afterwards an agent maintains the files)."""
     con = db.connect()
-    root = Path(target) if target else config.DATA / "wiki"
-    n = 0
-    for r in con.execute("SELECT w.slug, e.section FROM wiki_pages w JOIN wiki_entities e ON e.slug = w.slug"):
-        out = root / ("private" if r["section"] == "private" else "") / f"{r['slug']}.md"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(wiki_mod.render(con, r["slug"], style="obsidian"), encoding="utf-8")
-        n += 1
-    con_out.print(f"Exported {n} page(s) to {root}")
+    stats = wikifiles.export_db(con, force=force)
+    src = wikifiles.export_sources(con)
+    if stats["written"]:
+        wikifiles.mark_ingested(con, None)  # the database pages were built from all current notes
+        wikifiles.append_log(f"migrate | {stats['written']} pages from the database")
+    wikifiles.build_index()
+    con_out.print(f"{stats['written']} page(s) written, {stats['skipped']} skipped (exist; --force overwrites), "
+                  f"{src['written']} note file(s) written → {config.WIKI_DIR}")
+
+
+@wiki_app.command("sources")
+def wiki_sources():
+    """Write the raw layer: one Markdown file per transcribed note page (only changed files)."""
+    s = wikifiles.export_sources(db.connect())
+    con_out.print(f"Note files: {s['written']} written, {s['unchanged']} unchanged, {s['removed']} removed "
+                  f"→ {config.WIKI_DIR / wikifiles.F['sources']}")
+
+
+@wiki_app.command("pending")
+def wiki_pending(as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+                 section: str = typer.Option("all", help="main | private | all")):
+    """Note pages that are new or changed since they were worked into the wiki (updates the note files first)."""
+    con = db.connect()
+    wikifiles.export_sources(con)
+    todo = [n for n in wikifiles.pending(con) if section == "all" or n["section"] == section]
+    idx = wikifiles.page_index()
+    rows = []
+    for n in todo:
+        pages, missing = wikifiles.affected(n, idx)
+        rows.append({"id": n["nid"], "section": n["section"], "notebook": n["path"], "page": n["idx"] + 1,
+                     "date": n["date"], "approx": n["approx"], "title": n["title"], "people": n["people"],
+                     "tags": n["tags"], "file": str(wikifiles.note_path(n).relative_to(config.WIKI_DIR)),
+                     "wiki_pages": pages, "people_without_page": missing})
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    if not rows:
+        con_out.print("Nothing to ingest.")
+        return
+    t = Table("Id", "Section", "Notebook", "Page", "Date", "Title", "Wiki pages")
+    for r in rows:
+        t.add_row(r["id"], r["section"], r["notebook"], str(r["page"]),
+                  wikifiles.fmt_date(r["date"], r["approx"]), r["title"], ", ".join(r["wiki_pages"]))
+    con_out.print(t)
+    con_out.print(f"{len(rows)} note page(s) to ingest.")
+
+
+@wiki_app.command("ingested")
+def wiki_ingested(ids: list[str] = typer.Argument(None, help="Note ids that are now worked into the wiki."),
+                  all_: bool = typer.Option(False, "--all", help="Mark every current note page.")):
+    """Record note pages as worked into the wiki, so `wiki pending` no longer lists them."""
+    if not ids and not all_:
+        raise typer.BadParameter("give note ids or --all")
+    try:
+        n = wikifiles.mark_ingested(db.connect(), None if all_ else ids)
+    except ValueError as e:
+        con_out.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    con_out.print(f"{n} note page(s) marked as ingested.")
+
+
+@wiki_app.command("gaps")
+def wiki_gaps(as_json: bool = typer.Option(False, "--json", help="Machine-readable output."),
+              min_pages: int = typer.Option(None, help="Minimum number of note pages (default: 3 main, 2 private).")):
+    """People, tags and quarters that appear on several note pages but have no wiki page yet."""
+    rows = wikifiles.gaps(db.connect(), min_pages)
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    t = Table("Section", "Kind", "Name / tag", "Pages")
+    for r in rows:
+        t.add_row(r["section"], r["kind"], r["value"], str(r["pages"]))
+    con_out.print(t)
+
+
+@wiki_app.command("index")
+def wiki_index():
+    """Regenerate index.md (and the private section's index) from the pages' frontmatter."""
+    for p in wikifiles.build_index():
+        con_out.print(f"Wrote {p.relative_to(config.WIKI_DIR)}")
+
+
+@wiki_app.command("check")
+def wiki_check(warnings: bool = typer.Option(True, help="Also list warnings.")):
+    """Check links, citations and frontmatter, and that main pages never link private content."""
+    errors, warns = wikifiles.check()
+    for e in errors:
+        con_out.print(f"[red]error[/red]   {e}", highlight=False)
+    if warnings:
+        for w in warns:
+            con_out.print(f"[yellow]warning[/yellow] {w}", highlight=False)
+    con_out.print(f"{len(wikifiles.page_files())} page(s): {len(errors)} error(s), {len(warns)} warning(s).")
+    if errors:
+        raise typer.Exit(1)

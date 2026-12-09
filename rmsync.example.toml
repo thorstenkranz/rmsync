@@ -17,6 +17,7 @@
 
 [wiki]
 # language = "en"              # "en" or "de"
+# dir = "wiki"                 # folder of the Markdown wiki (pages + raw note files)
 # model = "opus"               # for `rmsync wiki build` via the API
 # private_notebooks = ["Private"]   # these notebook folders form a separate wiki section
 # exclude_topics = ["Performance Review", "Salary"]   # subjects that must not get topic pages

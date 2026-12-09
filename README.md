@@ -7,7 +7,8 @@ After that you can:
 - **search** your notes by keyword and meaning (hybrid search with embeddings),
 - **ask questions** and get answers that cite the exact pages,
 - **browse** everything in a terminal UI,
-- **build a wiki** with a page per person, topic and quarter, written from your notes.
+- **build a wiki** with a page per person, topic and quarter, written from your notes and maintained
+  by an LLM agent as Markdown files (Karpathy's "LLM wiki").
 
 Everything lives in one SQLite file. Only pages whose ink changed are processed again, and the
 tablet is only ever read from.
@@ -62,22 +63,46 @@ Questions cost ~0.1¢ with Haiku (the default) and ~4¢ with Opus.
 
 ## Wiki
 
+The wiki follows Andrej Karpathy's [LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)
+pattern: a folder of Markdown pages (default `wiki/`, setting `wiki.dir`) that an LLM agent writes and
+maintains, with your notes as the read-only raw layer. Open the folder in Obsidian to browse it.
+
+**1. Bootstrap** a first version of every page from all notes, via the API or a Claude Code session:
+
 ```
 rmsync wiki plan               # Claude merges name variants and tags into people and topics
 rmsync wiki list               # review the catalogue
 rmsync wiki build --wait       # write all pages via the Batch API
-rmsync wiki export             # Markdown files with Obsidian-style links in data/wiki/
+rmsync wiki export             # → Markdown files in wiki/, plus one file per note page in wiki/sources/
 ```
 
-Pages cite your notes (`[3]` → notebook and page) and link each other. Later runs only rewrite pages
-whose source notes changed. Notebook folders listed in `wiki.private_notebooks` form a separate
-section, so the main wiki never contains them. HR-type subjects can be excluded with
-`wiki.exclude_topics`, and person pages only mention reviews, salary or leave neutrally.
+Instead of `wiki build`, `rmsync wiki todo`, `rmsync wiki prompt <slug>` and `rmsync wiki save <slug> <file>`
+let a Claude Code session write the pages (e.g. on a Claude subscription), see
+[`examples/claude-code/wiki-update`](examples/claude-code/wiki-update/SKILL.md).
 
-**Writing pages with Claude Code instead of the API:** `rmsync wiki todo`, `rmsync wiki prompt <slug>`
-and `rmsync wiki save <slug> <file>` let a Claude Code session write the pages (e.g. on a Claude
-subscription). [`examples/claude-code/wiki-update/SKILL.md`](examples/claude-code/wiki-update/SKILL.md)
-is a ready-made skill for that.
+**2. Maintain** the files with an agent. Put a schema file into the wiki folder
+([template](examples/claude-code/wiki/CLAUDE.md)) and use the skills in
+[`examples/claude-code`](examples/claude-code): `wiki-ingest` (new notes → pages), `wiki-ask`
+(answer from the wiki, optionally filed back as a page) and `wiki-lint` (health check). rmsync does the
+bookkeeping:
+
+```
+rmsync wiki pending            # note pages not yet worked in, with the pages they touch
+rmsync wiki ingested <ids>     # mark them as worked in
+rmsync wiki gaps               # people/tags/quarters on several note pages without a page
+rmsync wiki index              # regenerate index.md from the pages' frontmatter
+rmsync wiki check              # broken links/citations, private content linked from main pages
+```
+
+Pages link each other with `[[slug|Title]]` and cite note pages with footnotes labelled by note id
+(`[^1a2b3c4d]` → `[[1a2b3c4d|Notebook, p. 3]]`). Notebook folders listed in `wiki.private_notebooks`
+form a separate section that main pages never link, so the main section can be published on its own.
+HR-type subjects can be excluded with `wiki.exclude_topics`, and person pages only mention reviews,
+salary or leave neutrally.
+
+**Page dates** come from the dates written on the page. Notebooks are assumed to be written front to back:
+dates that break the order (misread years, deadlines) are ignored, year-less dates ("Tue, 16.05.") get
+the year of their neighbours, and undated pages inherit the previous date (marked approximate).
 
 ## How it works
 

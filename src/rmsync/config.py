@@ -72,3 +72,6 @@ WIKI_LANGUAGE = setting("wiki.language", "en")  # "en" or "de" (labels/slugs); p
 PRIVATE_PREFIXES = setting_list("wiki.private_notebooks")
 # subjects that must not get a topic page (described in words; given to Claude and matched against titles)
 WIKI_EXCLUDE_TOPICS = setting_list("wiki.exclude_topics")
+# folder of the Markdown wiki (see wikifiles.py); relative paths are relative to the notes project folder
+_wiki_dir = Path(setting("wiki.dir", "wiki"))
+WIKI_DIR = _wiki_dir if _wiki_dir.is_absolute() else ROOT / _wiki_dir
