@@ -301,6 +301,10 @@ def check() -> tuple[list[str], list[str]]:
             targets = [m.group(1).strip() for m in LINK.finditer(text)]
             if not any(t in nfiles for t in targets):
                 warnings.append(f"{rel}: footnote [^{label}] does not link a note page")
+            elif (m := re.search(r"·\s*(.+?)\s*$", text)) and (note := nfiles.get(label)) and note.get("date"):
+                expected = fmt_date(note["date"], bool(note.get("date_approx")))
+                if m.group(1) != expected:  # e.g. after a date correction: the page text may need updating too
+                    warnings.append(f"{rel}: footnote [^{label}] says '{m.group(1)}', the note's date is '{expected}'")
         if not refs and meta.get("kind") not in ("index", "answer"):
             warnings.append(f"{rel}: no citations")
     for slug, p in files.items():

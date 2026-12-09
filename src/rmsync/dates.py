@@ -89,8 +89,8 @@ def notebook_dates(page_dates: list[list[str]], last_modified: date | None = Non
                    fixed: dict[int, str] | None = None) -> list[tuple[str | None, bool]]:
     """For the pages of one notebook in order (each: the transcript's date strings), return
     (ISO date or None, approximate?) per page. `last_modified` (the notebook's last change) bounds
-    year-less dates when no dated page follows. `fixed` maps page positions to dates set by hand;
-    they always win and serve as anchors for their neighbours."""
+    year-less dates when no dated page follows. `fixed` maps page positions to dates set by hand:
+    exceptions that only affect their own page (e.g. a page written later, or a year slip)."""
     n = len(page_dates)
     fixed = {i: date.fromisoformat(d) for i, d in (fixed or {}).items()}
     parsed = [candidates(ds) if i not in fixed else ([], []) for i, ds in enumerate(page_dates)]
@@ -104,14 +104,10 @@ def notebook_dates(page_dates: list[list[str]], last_modified: date | None = Non
     if own and len(keep) * 2 < len(own):  # not a chronological notebook: trust each page's own date
         for i, d in own:
             result[i] = (d, False)
-        for i, d in fixed.items():
-            result[i] = (d, False)
     else:
         for k, (i, d) in enumerate(own):
             if k in keep:
                 result[i] = (d, False)
-        for i, d in fixed.items():
-            result[i] = (d, False)
         # year-less dates (and outlier pages' other dates), checked against the dated neighbours;
         # resolved pages become the lower bound for the following ones
         anchor_pos = [i for i, (d, _) in enumerate(result) if d]
@@ -144,4 +140,6 @@ def notebook_dates(page_dates: list[list[str]], last_modified: date | None = Non
             nxt = result[i][0]
         elif nxt:
             result[i] = (nxt, True)
+    for i, d in fixed.items():  # last, so neighbours don't inherit or anchor on them
+        result[i] = (d, False)
     return [(d.isoformat() if d else None, approx) for d, approx in result]

@@ -37,7 +37,7 @@ def test_non_chronological_notebook_keeps_page_dates():
     assert [d for d, _ in notebook_dates(pages)] == [p[0] for p in pages]
 
 
-def test_fixed_dates_win_and_anchor_neighbours():
-    # a page with a year slip ("10.01.2024" written in January 2025) and a year-less page after it
-    out = notebook_dates([["2024-12-11"], ["2024-01-10"], ["01-22"]], fixed={1: "2025-01-10"})
-    assert out == [("2024-12-11", False), ("2025-01-10", False), ("2025-01-22", False)]
+def test_fixed_dates_only_affect_their_own_page():
+    # a page written later into an older notebook: its neighbours keep their own dating
+    out = notebook_dates([["2023-02-15"], ["03-27"], [], ["2023-04-26"]], fixed={1: "2024-03-27"})
+    assert out == [("2023-02-15", False), ("2024-03-27", False), ("2023-02-15", True), ("2023-04-26", False)]
