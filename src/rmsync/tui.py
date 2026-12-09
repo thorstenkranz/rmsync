@@ -72,7 +72,7 @@ class RmsyncApp(App):
         Binding("b", "batch", "Transcribe (batch)"),
         Binding("w", "focus_wiki", "Wiki"),
         Binding("backspace", "back", "Back"),
-        Binding("escape", "focus_search", show=False),
+        Binding("escape", "leave_input", show=False),
     ]
 
     def __init__(self):
@@ -474,6 +474,16 @@ class RmsyncApp(App):
         self.query_one("#preview-scroll").scroll_home(animate=False)
 
     # ---------- actions ----------
+
+    def action_leave_input(self) -> None:
+        """Esc in a text field → the list of the current tab, so single-key shortcuts work; elsewhere → search."""
+        if not isinstance(self.focused, Input):
+            self.action_focus_search()
+            return
+        target = {"tab-search": "#results", "tab-tree": "#tree", "tab-ask": "#sources",
+                  "tab-wiki": "#wiki-tree"}.get(self.query_one("#left", TabbedContent).active)
+        if target:
+            self.query_one(target).focus()
 
     def action_focus_search(self) -> None:
         self.query_one("#left", TabbedContent).active = "tab-search"

@@ -60,6 +60,7 @@ Questions cost ~0.1¢ with Haiku (the default) and ~4¢ with Opus.
 
 **TUI keys:** `/` search · `a` ask · `u` re-ask with Opus · `n`/`p` next/previous page ·
 `o` open the page image · `w` wiki · `Backspace` back · `s` sync · `b` transcribe pending pages via batch · `q` quit.
+`Esc` leaves a text field (so these keys work), a second `Esc` goes back to the search field.
 The **Wiki** tab lists the pages of the file-based wiki (filterable, private section separate); in a page,
 `[[links]]` open other pages, numbered citations open the cited note page, and backlinks are listed at the end.
 
