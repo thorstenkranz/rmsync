@@ -75,3 +75,5 @@ WIKI_EXCLUDE_TOPICS = setting_list("wiki.exclude_topics")
 # folder of the Markdown wiki (see wikifiles.py); relative paths are relative to the notes project folder
 _wiki_dir = Path(setting("wiki.dir", "wiki"))
 WIKI_DIR = _wiki_dir if _wiki_dir.is_absolute() else ROOT / _wiki_dir
+# page dates set by hand, where the inferred one is wrong: {note id (first 8 hex of the page id): "YYYY-MM-DD"}
+DATE_OVERRIDES = {str(k): str(v) for k, v in (setting("wiki.date_overrides", {}) or {}).items()}

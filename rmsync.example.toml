@@ -21,3 +21,6 @@
 # model = "opus"               # for `rmsync wiki build` via the API
 # private_notebooks = ["Private"]   # these notebook folders form a separate wiki section
 # exclude_topics = ["Performance Review", "Salary"]   # subjects that must not get topic pages
+
+# [wiki.date_overrides]       # page dates set by hand where the inferred date is wrong (note id = first 8 hex of the page id)
+# 1a2b3c4d = "2025-01-10"

@@ -51,7 +51,9 @@ def note_pages(con, section: str) -> list[dict]:
     for items in by_doc.values():  # dates need the whole notebook (see dates.py)
         lm = items[0][0]["last_modified"]
         lm = datetime.fromtimestamp(lm / 1000, timezone.utc).date() if lm else None
-        for (r, _), d in zip(items, dates.notebook_dates([t["dates"] for _, t in items], lm)):
+        fixed = {k: config.DATE_OVERRIDES[pid] for k, (r, _) in enumerate(items)
+                 if (pid := r["id"].replace("-", "")[:8]) in config.DATE_OVERRIDES}
+        for (r, _), d in zip(items, dates.notebook_dates([t["dates"] for _, t in items], lm, fixed)):
             page_date[r["id"]] = d
     out = []
     for r, t in zip(rows, transcripts):
