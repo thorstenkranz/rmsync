@@ -1,0 +1,22 @@
+# Copy to rmsync.toml in your notes folder. Every key is optional.
+# Any key can also be set as environment variable RMSYNC_<KEY> (e.g. RMSYNC_OWNER, RMSYNC_WIKI_LANGUAGE).
+
+# host = "reMarkable"          # tablet hostname or IP (SSH over WiFi)
+# user = "root"
+# data = "data"                # where mirror, rendered pages and the database live
+
+# Your name as it appears in your notes (never gets its own person page)
+# owner = "Jane"
+
+# Free text about you and your notes; helps transcription and the wiki
+# notes_context = "I write in English and Spanish, often mixed. I lead a product team."
+
+# claude_model = "opus"        # transcription (opus | sonnet | haiku | full model id)
+# ask_model = "haiku"          # answering questions; override per question with -m opus
+# embed_model = "text-embedding-3-small"
+
+[wiki]
+# language = "en"              # "en" or "de"
+# model = "opus"               # for `rmsync wiki build` via the API
+# private_notebooks = ["Private"]   # these notebook folders form a separate wiki section
+# exclude_topics = ["Performance Review", "Salary"]   # subjects that must not get topic pages
