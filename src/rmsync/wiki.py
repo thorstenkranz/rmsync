@@ -21,7 +21,7 @@ from anthropic.types.message_create_params import MessageCreateParamsNonStreamin
 from anthropic.types.messages.batch_create_params import Request
 from pydantic import BaseModel, Field
 
-from . import config, transcribe
+from . import config, dates, transcribe
 
 MIN_PAGES = {"main": 3, "private": 2}  # an entity needs this many source pages to get a page
 FULL_TEXT_MAX = 60                      # above this many sources, pass title+summary only
@@ -42,19 +42,22 @@ def note_pages(con, section: str) -> list[dict]:
            FROM pages p JOIN documents d ON d.uuid = p.doc_uuid
            WHERE p.transcript_json IS NOT NULL AND d.deleted = 0 AND d.trashed = 0
            ORDER BY d.path, p.idx""").fetchall()
-    out, last_date = [], {}
-    for r in rows:
-        if is_private(r["path"]) != (section == "private"):
-            continue
-        t = json.loads(r["transcript_json"])
+    rows = [r for r in rows if is_private(r["path"]) == (section == "private")]
+    transcripts = [json.loads(r["transcript_json"]) for r in rows]
+    by_doc = defaultdict(list)
+    for r, t in zip(rows, transcripts):
+        by_doc[r["uuid"]].append((r, t))
+    page_date = {}
+    for items in by_doc.values():  # dates need the whole notebook (see dates.py)
+        lm = items[0][0]["last_modified"]
+        lm = datetime.fromtimestamp(lm / 1000, timezone.utc).date() if lm else None
+        for (r, _), d in zip(items, dates.notebook_dates([t["dates"] for _, t in items], lm)):
+            page_date[r["id"]] = d
+    out = []
+    for r, t in zip(rows, transcripts):
         if len(t["transcription"].strip()) < 5:  # blank page
             continue
-        full = [d for d in t["dates"] if re.fullmatch(r"(19|20)\d\d-\d\d-\d\d", d)]
-        if full:
-            date, approx = min(full), False
-            last_date[r["uuid"]] = date
-        else:  # notebooks are written in order: inherit the previous dated page's date
-            date, approx = last_date.get(r["uuid"]), True
+        date, approx = page_date[r["id"]]
         out.append({
             "id": r["id"], "idx": r["idx"], "path": r["path"], "title": r["title"] or "",
             "summary": r["summary"] or "", "markdown": r["markdown"] or "",
