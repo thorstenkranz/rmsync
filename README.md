@@ -47,7 +47,7 @@ tablet is only ever read from.
 rmsync sync                    # pull changes, index, render changed pages
 rmsync transcribe --batch      # transcribe new/changed pages via Batch API (half price, async)
 rmsync transcribe              # … or right away
-rmsync ui                      # terminal UI: search, browse notebooks, ask, sync
+rmsync ui                      # terminal UI: search, browse notebooks, ask, read the wiki, sync
 rmsync search "roadmap"        # hybrid search (-m keyword | semantic)
 rmsync ask "What did we decide about the Q3 roadmap?"   # answer with cited pages
 rmsync ask --upgrade           # same question and pages, answered by Opus
@@ -59,7 +59,9 @@ rmsync status                  # progress per notebook
 Questions cost ~0.1¢ with Haiku (the default) and ~4¢ with Opus.
 
 **TUI keys:** `/` search · `a` ask · `u` re-ask with Opus · `n`/`p` next/previous page ·
-`o` open the page image · `s` sync · `b` transcribe pending pages via batch · `q` quit.
+`o` open the page image · `w` wiki · `Backspace` back · `s` sync · `b` transcribe pending pages via batch · `q` quit.
+The **Wiki** tab lists the pages of the file-based wiki (filterable, private section separate); in a page,
+`[[links]]` open other pages, numbered citations open the cited note page, and backlinks are listed at the end.
 
 ## Wiki
 

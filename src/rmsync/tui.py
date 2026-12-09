@@ -12,7 +12,8 @@ from textual.widgets.option_list import Option
 
 import time
 
-from . import ask, batch, config, db, pipeline, render, search, transcribe
+from . import ask, batch, config, db, pipeline, render, search, transcribe, wikiview
+from . import wikifiles as wf
 
 MODES = [("hybrid", "hybrid"), ("keyword", "keyword"), ("semantic", "semantic")]
 ASK_MODELS = [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-5"), ("opus", "claude-opus-5-5")]
@@ -44,6 +45,8 @@ class RmsyncApp(App):
     #mode { width: 16; }
     #results { height: 1fr; }
     #tree { height: 1fr; }
+    #wiki-filter { margin-bottom: 1; }
+    #wiki-tree { height: 1fr; }
     #askbar { height: 3; margin-bottom: 1; }
     #question { width: 1fr; }
     #ask-model { width: 14; }
@@ -67,6 +70,8 @@ class RmsyncApp(App):
         Binding("p", "page(-1)", "Prev page"),
         Binding("s", "sync", "Sync"),
         Binding("b", "batch", "Transcribe (batch)"),
+        Binding("w", "focus_wiki", "Wiki"),
+        Binding("backspace", "back", "Back"),
         Binding("escape", "focus_search", show=False),
     ]
 
@@ -77,6 +82,10 @@ class RmsyncApp(App):
         self.hits: list[search.Hit] = []
         self._debounce = None
         self.last_ask: tuple[str, list, str] | None = None  # (question, sources, model) of the last answer
+        self.wiki: dict[str, wikiview.Page] = {}
+        self.wiki_backlinks: dict[str, list[str]] = {}
+        self.history: list[tuple[str, str]] = []  # ("wiki"|"page", slug or page id) shown before
+        self.shown: tuple[str, str] | None = None
 
     # ---------- layout ----------
 
@@ -101,14 +110,18 @@ class RmsyncApp(App):
                         yield Markdown("Claude answers from your notes and cites the pages; "
                                        "the cited pages appear below.", id="answer")
                     yield OptionList(id="sources")
+                with TabPane("Wiki", id="tab-wiki"):
+                    yield Input(placeholder="Filter pages…", id="wiki-filter")
+                    yield Tree("Wiki", id="wiki-tree")
             with Vertical(id="right"):
                 yield Static("", id="pagehead")
                 with VerticalScroll(id="preview-scroll"):
-                    yield Markdown("", id="preview")
+                    yield Markdown("", id="preview", open_links=False)
         yield Footer()
 
     def on_mount(self) -> None:
         self.build_tree()
+        self.load_wiki()
         self.show_recent()
         self.update_status()
         self.query_one("#query", Input).focus()
@@ -166,6 +179,110 @@ class RmsyncApp(App):
             self.show_page(data["id"])
         elif data.get("kind") == "doc":
             self.show_doc(data["uuid"])
+
+    # ---------- wiki ----------
+
+    def load_wiki(self) -> None:
+        self.wiki = wikiview.pages()
+        self.wiki_backlinks = wikiview.backlinks(self.wiki)
+        self.build_wiki_tree()
+
+    def build_wiki_tree(self, query: str = "") -> None:
+        tree = self.query_one("#wiki-tree", Tree)
+        tree.clear()
+        tree.root.expand()
+        if not self.wiki:
+            tree.root.add_leaf(Text(f"No wiki pages in {wf.root()}", style="dim italic"))
+            return
+        q = query.lower().strip()
+        hits = [p for p in self.wiki.values()
+                if not q or q in p.title.lower() or q in p.slug or q in p.description.lower()]
+        for section in ("main", "private"):
+            in_section = [p for p in hits if p.section == section]
+            if not in_section:
+                continue
+            node = tree.root if section == "main" else tree.root.add("🔒 Private", data={"kind": "folder"})
+            for kind in ("person", "topic", "timeline", "answer"):
+                group = sorted((p for p in in_section if p.kind == kind),
+                               key=lambda p: p.slug if kind == "timeline" else p.title.lower())
+                if not group:
+                    continue
+                label = wf.KIND_LABELS.get(kind, kind)
+                kn = node.add(f"{label} [dim]({len(group)})[/dim]", data={"kind": "folder"},
+                              expand=bool(q) or len(group) <= 12)
+                for p in group:
+                    kn.add_leaf(p.title, data={"kind": "wiki", "slug": p.slug})
+            if section == "private":
+                node.expand()
+
+    @on(Input.Changed, "#wiki-filter")
+    def wiki_filter(self, event: Input.Changed) -> None:
+        self.build_wiki_tree(event.value)
+
+    @on(Input.Submitted, "#wiki-filter")
+    def wiki_filter_submitted(self) -> None:
+        self.query_one("#wiki-tree", Tree).focus()
+
+    @on(Tree.NodeHighlighted, "#wiki-tree")
+    def wiki_highlight(self, event: Tree.NodeHighlighted) -> None:
+        data = event.node.data or {}
+        if data.get("kind") == "wiki":
+            self.show_wiki(data["slug"])
+
+    def show_wiki(self, slug: str, remember: bool = True) -> None:
+        p = self.wiki.get(slug)
+        if not p:
+            self.notify(f"No wiki page '{slug}'.", severity="warning")
+            return
+        self._remember(("wiki", slug), remember)
+        self.current = None  # n/p/o work on note pages only
+        meta, body = wf.read(p.path)
+        head = Text.assemble((wf.KIND_LABELS.get(p.kind, p.kind), "bold cyan"), f"  {p.slug}")
+        if p.section == "private":
+            head.append("   private", style="yellow")
+        if meta.get("updated"):
+            head.append(f"   updated {meta['updated']}", style="dim")
+        n_cites = len(wf.citations(body))
+        if n_cites:
+            head.append(f"   {n_cites} note page(s) cited", style="dim")
+        self.query_one("#pagehead", Static).update(head)
+        linked_from = [(s, self.wiki[s].title) for s in self.wiki_backlinks.get(slug, [])]
+        self.query_one("#preview", Markdown).update(wikiview.render(body, set(self.wiki), linked_from))
+        self.query_one("#preview-scroll").scroll_home(animate=False)
+
+    def note_page_id(self, note_id: str) -> str | None:
+        r = self.con.execute("SELECT id FROM pages WHERE id LIKE ? ORDER BY id LIMIT 1", (note_id + "%",)).fetchone()
+        return r["id"] if r else None
+
+    @on(Markdown.LinkClicked, "#preview")
+    def preview_link(self, event: Markdown.LinkClicked) -> None:
+        href = event.href
+        if href.startswith("wiki:"):
+            self.show_wiki(href[5:])
+        elif href.startswith("note:"):
+            page_id = self.note_page_id(href[5:])
+            if page_id:
+                self.show_page(page_id)
+            else:
+                self.notify(f"Note page {href[5:]} is not in the database.", severity="warning")
+        elif href.startswith(("http://", "https://")):
+            self.open_url(href)
+
+    def _remember(self, item: tuple[str, str], remember: bool) -> None:
+        if remember and self.shown and self.shown != item:
+            self.history = (self.history + [self.shown])[-50:]
+        self.shown = item
+
+    def action_back(self) -> None:
+        if not self.history:
+            self.bell()
+            return
+        kind, ref = self.history.pop()
+        self.show_wiki(ref, remember=False) if kind == "wiki" else self.show_page(ref, remember=False)
+
+    def action_focus_wiki(self) -> None:
+        self.query_one("#left", TabbedContent).active = "tab-wiki"
+        self.query_one("#wiki-filter", Input).focus()
 
     # ---------- search ----------
 
@@ -316,12 +433,13 @@ class RmsyncApp(App):
 
     # ---------- preview ----------
 
-    def show_page(self, page_id: str) -> None:
+    def show_page(self, page_id: str, remember: bool = True) -> None:
         r = self.con.execute(
             """SELECT p.*, d.path, (SELECT count(*) FROM pages q WHERE q.doc_uuid = p.doc_uuid) AS n
                FROM pages p JOIN documents d ON d.uuid = p.doc_uuid WHERE p.id = ?""", (page_id,)).fetchone()
         if not r:
             return
+        self._remember(("page", page_id), remember)
         self.current = page_id
         head = Text.assemble((r["path"], "bold cyan"), f"  page {r['idx'] + 1} of {r['n']}")
         if r["transcribed_at"]:
@@ -402,6 +520,7 @@ class RmsyncApp(App):
 
     def after_sync(self) -> None:
         self.build_tree()
+        self.load_wiki()
         self.update_status()
         if not self.query_one("#query", Input).value.strip():
             self.show_recent()
