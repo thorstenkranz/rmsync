@@ -112,7 +112,7 @@ def notes(con) -> list[dict]:
 
 
 def note_label(n: dict) -> str:
-    return f"{n['path'].split('/')[-1]}, {L['page']} {n['idx'] + 1}"
+    return f"{n['path']}, {L['page']} {n['idx'] + 1}"  # full path: the last folder alone can be just a number
 
 
 def note_path(n: dict) -> Path:
