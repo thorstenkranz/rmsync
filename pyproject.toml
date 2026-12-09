@@ -3,6 +3,7 @@ name = "rmsync"
 version = "0.1.0"
 description = "Sync handwritten reMarkable notes over SSH, transcribe them with Claude, and search, ask and build a wiki from them."
 readme = "README.md"
+license = "MIT"
 authors = [{ name = "Thorsten Kranz" }]
 requires-python = ">=3.12"
 dependencies = [
